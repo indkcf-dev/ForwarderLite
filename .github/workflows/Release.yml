@@ -1,58 +1,126 @@
 name: Release
 
-# 触发器
 on:
-  push:
-    tags:
-      - v*
-  pull_request:
-    tags:
-      - v*
   workflow_dispatch:
-    inputs:
-      root_sol:
-        description: "Release Title"
-        required: true
-        default: "SmsForwarder"
+
+permissions:
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      APK_OUTPUT_DIR: build/app/outputs/apk/release
     steps:
-      # 检出代码
-      - uses: actions/checkout@v4
-      # 设置jdk环境为11
-      - name: set up JDK 11
-        uses: actions/setup-java@v4
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up JDK 17 for Android SDK tools
+        uses: actions/setup-java@v5
         with:
-          distribution: 'zulu'
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager "platform-tools" "platforms;android-33" "build-tools;33.0.1"
+
+      - name: Create local.properties
+        shell: bash
+        run: |
+          SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          if [ -z "$SDK_DIR" ]; then
+            echo "ANDROID_SDK_ROOT / ANDROID_HOME not found"
+            exit 1
+          fi
+          echo "sdk.dir=$SDK_DIR" > local.properties
+
+      - name: Prepare signing files
+        shell: bash
+        env:
+          WORKSPACE_DIR: ${{ github.workspace }}
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          mkdir -p keystore
+
+          if [ -z "$SIGNING_KEYSTORE_BASE64" ] || [ -z "$SIGNING_STORE_PASSWORD" ] || [ -z "$SIGNING_KEY_ALIAS" ] || [ -z "$SIGNING_KEY_PASSWORD" ]; then
+            echo "Release build requires signing secrets."
+            echo "Missing one or more of: SIGNING_KEYSTORE_BASE64, SIGNING_STORE_PASSWORD, SIGNING_KEY_ALIAS, SIGNING_KEY_PASSWORD"
+            exit 1
+          fi
+
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > keystore/release.keystore
+          printf '%s\n' \
+            "keyAlias=$SIGNING_KEY_ALIAS" \
+            "keyPassword=$SIGNING_KEY_PASSWORD" \
+            "storeFile=$WORKSPACE_DIR/keystore/release.keystore" \
+            "storePassword=$SIGNING_STORE_PASSWORD" \
+            > keystore/keystore.properties
+
+      - name: Set up JDK 11 for Gradle build
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
           java-version: '11'
-          java-package: jdk
-      # 获取打包秘钥
-      - name: Checkout Android Keystore
-        uses: actions/checkout@v4
-        with:
-          repository: pppscn/keystore
-          token: ${{ secrets.TOKEN }} # 连接仓库的token,需要单独配置
-          path: keystore # 仓库的根目录名
-      # 打包release
-      - name: Build with Gradle
-        run: bash ./gradlew assembleRelease
-      # 创建release
-      - name: Create Release
-        id: create_release
-        uses: actions/create-release@v1
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Build release APK
+        shell: bash
+        run: |
+          bash ./gradlew --no-daemon assembleRelease
+
+      - name: Publish GitHub Release
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ github.ref }}
-          release_name: SmsForwarder ${{ github.ref }}
-          draft: false
-          prerelease: false
-      # 上传至release的资源
-      - name: Upload release binaries
-        uses: alexellis/upload-assets@0.2.2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          asset_paths: '["./build/app/outputs/apk/release/SmsF_*"]'
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          APKS=("${APK_OUTPUT_DIR}"/ForwarderLite_*.apk)
+          if [ ${#APKS[@]} -eq 0 ]; then
+            echo "No release APKs found in ${APK_OUTPUT_DIR}"
+            exit 1
+          fi
+
+          METADATA_FILE="${APK_OUTPUT_DIR}/output-metadata.json"
+          if [ ! -f "$METADATA_FILE" ]; then
+            echo "Metadata file not found: $METADATA_FILE"
+            exit 1
+          fi
+
+          VERSION_NAME=$(python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print(d["elements"][0]["versionName"])' "$METADATA_FILE")
+          if [ -z "$VERSION_NAME" ]; then
+            echo "Failed to read versionName from $METADATA_FILE"
+            exit 1
+          fi
+
+          TAG="v${VERSION_NAME}"
+          TITLE="Release ${VERSION_NAME}"
+          NOTES="Manual release build from \`${GITHUB_REF_NAME}\` (\`${GITHUB_SHA:0:7}\`)"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f "$TAG" "$GITHUB_SHA"
+          git push -f origin "refs/tags/${TAG}"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            while IFS= read -r asset; do
+              [ -n "$asset" ] && gh release delete-asset "$TAG" "$asset" --yes
+            done < <(gh release view "$TAG" --json assets -q '.assets[].name')
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
+            gh release upload "$TAG" "${APKS[@]}" "$METADATA_FILE" --clobber
+          else
+            gh release create "$TAG" "${APKS[@]}" "$METADATA_FILE" \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --latest
+          fi

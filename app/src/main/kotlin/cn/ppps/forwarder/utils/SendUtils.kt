@@ -158,8 +158,13 @@ object SendUtils {
                 }
 
                 TYPE_SMS -> {
-                    val settingVo = Gson().fromJson(sender.jsonSetting, SmsSetting::class.java)
-                    SmsUtils.sendMsg(settingVo, msgInfo, rule, senderIndex, logId, msgId)
+                    if (SmsOnlyMode.isEnabled) {
+                        updateLogs(logId, 0, getString(R.string.unknown_sender))
+                        senderLogic(0, msgInfo, rule, senderIndex, msgId)
+                    } else {
+                        val settingVo = Gson().fromJson(sender.jsonSetting, SmsSetting::class.java)
+                        SmsUtils.sendMsg(settingVo, msgInfo, rule, senderIndex, logId, msgId)
+                    }
                 }
 
                 TYPE_FEISHU -> {

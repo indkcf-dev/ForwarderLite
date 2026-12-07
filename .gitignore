@@ -1,6 +1,8 @@
 *.bak
 *.classpath
 *.iml
+*.jks
+*.keystore
 *.project
 */*.classpath
 */*.project
@@ -10,6 +12,7 @@
 .gradle
 .settings/*
 /*.txt
+/*.zip
 /.idea
 /LocalRepository
 /app/build

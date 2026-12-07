@@ -11,7 +11,6 @@ import androidx.recyclerview.widget.RecyclerView.RecycledViewPool
 import com.alibaba.android.vlayout.VirtualLayoutManager
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import cn.ppps.forwarder.R
-import cn.ppps.forwarder.activity.MainActivity
 import cn.ppps.forwarder.adapter.SenderPagingAdapter
 import cn.ppps.forwarder.adapter.WidgetItemAdapter
 import cn.ppps.forwarder.core.BaseFragment
@@ -39,6 +38,7 @@ import cn.ppps.forwarder.utils.KEY_SENDER_CLONE
 import cn.ppps.forwarder.utils.KEY_SENDER_ID
 import cn.ppps.forwarder.utils.KEY_SENDER_TYPE
 import cn.ppps.forwarder.utils.Log
+import cn.ppps.forwarder.utils.SmsOnlyMode
 import cn.ppps.forwarder.utils.TYPE_BARK
 import cn.ppps.forwarder.utils.TYPE_DINGTALK_GROUP_ROBOT
 import cn.ppps.forwarder.utils.TYPE_DINGTALK_INNER_ROBOT
@@ -210,10 +210,8 @@ class SendersFragment : BaseFragment<FragmentSendersBinding?>(),
     }
 
     override fun initTitle(): TitleBar? {
-        titleBar = super.initTitle()!!.setImmersive(false)
-        titleBar!!.setLeftImageResource(R.drawable.ic_action_menu)
+        titleBar = super.initTitle()!!.setImmersive(false).disableLeftView()
         titleBar!!.setTitle(R.string.menu_senders)
-        titleBar!!.setLeftClickListener { getContainer()?.openMenu() }
         titleBar!!.addAction(object : TitleBar.ImageAction(R.drawable.ic_add) {
             @SuppressLint("InflateParams")
             @SingleClick
@@ -222,7 +220,12 @@ class SendersFragment : BaseFragment<FragmentSendersBinding?>(),
                 val recyclerView: RecyclerView = bottomSheet.findViewById(R.id.recyclerView)
 
                 WidgetUtils.initGridRecyclerView(recyclerView, 4, DensityUtils.dp2px(1f))
-                val widgetItemAdapter = WidgetItemAdapter(SENDER_FRAGMENT_LIST)
+                val senderList = if (SmsOnlyMode.isEnabled) {
+                    SENDER_FRAGMENT_LIST.filterNot { it.classPath == SmsFragment::class.java.name }
+                } else {
+                    SENDER_FRAGMENT_LIST
+                }
+                val widgetItemAdapter = WidgetItemAdapter(senderList)
                 widgetItemAdapter.setOnItemClickListener(that)
                 recyclerView.adapter = widgetItemAdapter
 
@@ -237,10 +240,6 @@ class SendersFragment : BaseFragment<FragmentSendersBinding?>(),
             }
         })
         return titleBar
-    }
-
-    private fun getContainer(): MainActivity? {
-        return activity as MainActivity?
     }
 
     /**
@@ -285,6 +284,10 @@ class SendersFragment : BaseFragment<FragmentSendersBinding?>(),
         Log.e(TAG, item.toString())
         when (view?.id) {
             R.id.iv_copy -> {
+                if (SmsOnlyMode.isEnabled && item.type == TYPE_SMS) {
+                    XToastUtils.warning(R.string.unknown_sender)
+                    return
+                }
                 PageOption.to(getFragment(item.type))
                     .setNewActivity(true)
                     .putLong(KEY_SENDER_ID, item.id)
@@ -294,6 +297,10 @@ class SendersFragment : BaseFragment<FragmentSendersBinding?>(),
             }
 
             R.id.iv_edit -> {
+                if (SmsOnlyMode.isEnabled && item.type == TYPE_SMS) {
+                    XToastUtils.warning(R.string.unknown_sender)
+                    return
+                }
                 PageOption.to(getFragment(item.type))
                     .setNewActivity(true)
                     .putLong(KEY_SENDER_ID, item.id)
@@ -323,10 +330,12 @@ class SendersFragment : BaseFragment<FragmentSendersBinding?>(),
     @SingleClick
     override fun onItemClick(itemView: View, widgetInfo: PageInfo, pos: Int) {
         try {
+            val senderType = SENDER_FRAGMENT_LIST.indexOfFirst { it.classPath == widgetInfo.classPath }
+                .takeIf { it >= 0 } ?: pos
             @Suppress("UNCHECKED_CAST")
             PageOption.to(Class.forName(widgetInfo.classPath) as Class<XPageFragment>) //跳转的fragment
                 .setNewActivity(true)
-                .putInt(KEY_SENDER_TYPE, pos) //注意：目前刚好是这个顺序而已
+                .putInt(KEY_SENDER_TYPE, senderType)
                 .open(this)
             dialog.dismiss()
         } catch (e: Exception) {

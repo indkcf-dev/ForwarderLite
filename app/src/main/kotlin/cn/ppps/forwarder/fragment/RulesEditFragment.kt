@@ -66,6 +66,8 @@ import cn.ppps.forwarder.utils.STATUS_OFF
 import cn.ppps.forwarder.utils.STATUS_ON
 import cn.ppps.forwarder.utils.SendUtils
 import cn.ppps.forwarder.utils.SettingUtils
+import cn.ppps.forwarder.utils.SmsOnlyMode
+import cn.ppps.forwarder.utils.TYPE_SMS
 import cn.ppps.forwarder.utils.XToastUtils
 import cn.ppps.forwarder.workers.LoadAppListWorker
 import com.jeremyliao.liveeventbus.LiveEventBus
@@ -139,6 +141,9 @@ class RulesEditFragment : BaseFragment<FragmentRulesEditBinding?>(), View.OnClic
 
     override fun initArgs() {
         XRouter.getInstance().inject(this)
+        if (SmsOnlyMode.isEnabled) {
+            ruleType = "sms"
+        }
     }
 
     override fun viewBindingInflate(
@@ -450,14 +455,19 @@ class RulesEditFragment : BaseFragment<FragmentRulesEditBinding?>(), View.OnClic
 
             @SuppressLint("NotifyDataSetChanged")
             override fun onSuccess(senderList: List<Sender>) {
-                if (senderList.isEmpty()) {
+                val availableSenders = if (SmsOnlyMode.isEnabled) {
+                    senderList.filterNot { it.type == TYPE_SMS }
+                } else {
+                    senderList
+                }
+                if (availableSenders.isEmpty()) {
                     XToastUtils.error(R.string.add_sender_first)
                     return
                 }
 
                 senderSpinnerList.clear()
-                senderListAll = senderList as MutableList<Sender>
-                for (sender in senderList) {
+                senderListAll = availableSenders.toMutableList()
+                for (sender in availableSenders) {
                     val name = if (sender.name.length > 20) sender.name.substring(0, 19) else sender.name
                     senderSpinnerList.add(SenderSpinnerItem(name, getDrawable(sender.imageId), sender.id, sender.status))
                 }

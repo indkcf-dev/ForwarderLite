@@ -12,6 +12,7 @@ import cn.ppps.forwarder.utils.Log
 import cn.ppps.forwarder.utils.PhoneUtils
 import cn.ppps.forwarder.utils.SendUtils
 import cn.ppps.forwarder.utils.SettingUtils
+import cn.ppps.forwarder.utils.SmsOnlyMode
 import com.xuexiang.xutil.XUtil
 import com.xuexiang.xutil.net.NetworkUtils
 import com.xuexiang.xutil.resource.ResUtils.getString
@@ -29,6 +30,12 @@ class SmsUtils {
             logId: Long = 0L,
             msgId: Long = 0L
         ) {
+            if (SmsOnlyMode.isEnabled) {
+                SendUtils.updateLogs(logId, 0, getString(R.string.unknown_sender))
+                SendUtils.senderLogic(0, msgInfo, rule, senderIndex, msgId)
+                return
+            }
+
             //仅当无网络时启用 && 判断是否真实有网络
             if (setting.onlyNoNetwork && NetworkUtils.isHaveInternet() && NetworkUtils.isAvailableByPing()) {
                 SendUtils.updateLogs(logId, 0, getString(R.string.OnlyNoNetwork))

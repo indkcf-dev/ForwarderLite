@@ -361,21 +361,25 @@ class CommonUtils private constructor() {
             gridLayout.removeAllViews()
 
             // 根据场景动态拼接所有按钮数据
-            val allButtons = when (scene) {
-                "sms" -> SMS_TAG_MAP
-                "call" -> CALL_TAG_MAP
-                "app" -> APP_TAG_MAP
-                else -> CALL_TAG_MAP + SMS_TAG_MAP + APP_TAG_MAP
-            }.toMutableMap()
-
-            if (SettingUtils.enableLocation) {
-                allButtons += LOCATION_TAG_MAP
+            val allButtons = if (SmsOnlyMode.isEnabled) {
+                (SMS_TAG_MAP + COMMON_TAG_MAP).toMutableMap()
+            } else {
+                when (scene) {
+                    "sms" -> SMS_TAG_MAP
+                    "call" -> CALL_TAG_MAP
+                    "app" -> APP_TAG_MAP
+                    else -> CALL_TAG_MAP + SMS_TAG_MAP + APP_TAG_MAP
+                }.toMutableMap().apply {
+                    if (SettingUtils.enableLocation) {
+                        this += LOCATION_TAG_MAP
+                    }
+                    if (scene == "all") {
+                        this += BATTERY_TAG_MAP
+                        this += NETWORK_TAG_MAP
+                    }
+                    this += COMMON_TAG_MAP
+                }
             }
-            if (scene == "all") {
-                allButtons += BATTERY_TAG_MAP
-                allButtons += NETWORK_TAG_MAP
-            }
-            allButtons += COMMON_TAG_MAP
 
             val btnBackground = getDrawable(R.drawable.rounded_button)
             val btnTextColor = getColor(android.R.color.white)
